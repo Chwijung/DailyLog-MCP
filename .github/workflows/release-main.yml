@@ -10,47 +10,48 @@ permissions:
   contents: read
 
 jobs:
+  # 수강생 자동 업데이트는 새 릴리스를 보고 시작한다.
+  # main에 실제로 머지된 커밋을 먼저 검사하고, 실패하면 릴리스를 만들지 않는다.
+  test:
+    if: github.event.pull_request.merged == true
+    permissions:
+      contents: read
+    uses: ./.github/workflows/test.yml
+    with:
+      ref: ${{ github.event.pull_request.merge_commit_sha }}
+
   create_release:
+    needs: test
     # PR이 실제로 머지됐을 때만 실행 (단순 close는 제외)
     if: github.event.pull_request.merged == true
     permissions:
-      contents: write # 릴리즈 발행 + package.json 동기화 커밋 push
+      contents: write # 릴리즈 발행
       pull-requests: write # release-drafter가 PR 정보 접근
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout (main)
+      # test job 이 검사한 머지 커밋을 그대로 쓴다. main HEAD 를 읽으면 검사 중 다른 PR 이 머지됐을 때
+      # 검사하지 않은 커밋과 그 package.json 버전으로 릴리스가 나간다.
+      - name: Checkout (merge commit)
         uses: actions/checkout@v4
         with:
-          ref: main
-          fetch-depth: 0 # 전체 히스토리(태그 계산용)
+          ref: ${{ github.event.pull_request.merge_commit_sha }}
+          fetch-depth: 0 # 전체 히스토리(태그 확인용)
 
-      # 1) PR 라벨 기반으로 SemVer 버전을 정해 GitHub Release + 태그(v1.2.3) 발행
+      # 버전의 기준은 package.json이다. main은 보호 규칙 때문에 봇이 버전 커밋을 push할 수 없다.
+      # 이미 발행된 버전이면 skip=true 로 성공하므로, 재실행해도 실패로 남거나 릴리즈가 더 생기지 않는다.
+      - name: Check package.json version
+        id: version
+        run: bash .github/scripts/check-release-version.sh --publish
+
       - name: Create and Publish Release
-        id: release_drafter
+        if: steps.version.outputs.skip != 'true'
         uses: release-drafter/release-drafter@v6
         with:
           config-name: release-drafter-config.yml
+          commitish: ${{ github.event.pull_request.merge_commit_sha }}
+          version: ${{ steps.version.outputs.version }}
+          tag: v${{ steps.version.outputs.version }}
+          name: v${{ steps.version.outputs.version }}
           publish: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-      # 2) 릴리즈로 정해진 버전을 package.json에도 반영해 main에 커밋
-      #    (npm 패키지라 version 필드가 실제 릴리즈와 일치하도록 동기화)
-      - name: Sync package.json version
-        if: ${{ steps.release_drafter.outputs.resolved_version != '' }}
-        env:
-          RESOLVED_VERSION: ${{ steps.release_drafter.outputs.resolved_version }}
-        run: |
-          set -euo pipefail
-          echo "🔖 Syncing package.json to v$RESOLVED_VERSION"
-          # --no-git-tag-version: 태그는 release-drafter가 이미 만들었으므로 생성하지 않음
-          npm version "$RESOLVED_VERSION" --no-git-tag-version --allow-same-version
-          if git diff --quiet; then
-            echo "✅ package.json already at $RESOLVED_VERSION — nothing to commit."
-            exit 0
-          fi
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -am "chore(release): v$RESOLVED_VERSION [skip ci]"
-          git push origin HEAD:main
-          echo "✅ Pushed package.json bump to v$RESOLVED_VERSION"
