@@ -261,6 +261,17 @@ describe("hooksCommand", () => {
     expect(existsSync(`${settingsAt(dir)}.bak`)).toBe(false);
   });
 
+  it("폴더 목록에 등록하지 못하면 hook을 켜지 않는다 (--all 로 못 끄는 hook 방지)", async () => {
+    await student();
+    const home = join(dir, "home");
+    // 설정 파일 자리에 폴더가 있으면 목록을 저장하지 못한다.
+    mkdirSync(join(home, ".chwijung", "chat-scope.json"), { recursive: true });
+
+    const code = await hooksCommand({ log }, ["install", "-y"], { cwd: dir, home, command: CMD });
+    expect(code).toBe(1);
+    expect(existsSync(localAt(dir))).toBe(false);
+  });
+
   it("uninstall --all은 한 폴더에서 쓰기가 실패해도 나머지와 전역은 끄고 실패를 알린다", async () => {
     await student();
     const home = join(dir, "home");

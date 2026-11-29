@@ -116,6 +116,8 @@ if (missing.length) fail(`도구가 빠졌습니다: ${missing.join(", ")} (받�
 
 // 응답 뒤에 늦게 찍히는 stdout 출력도 잡는다.
 await new Promise((r) => setTimeout(r, 500));
+// 개행 없이 찍힌 출력은 줄 단위 검사에 안 걸리고 buffer 에 남으므로 따로 본다.
+if (buffer.trim()) fail(`stdout 에 MCP 메시지가 아닌 출력이 섞였습니다: ${JSON.stringify(buffer.slice(0, 200))}`);
 done = true;
 clearTimeout(timer);
 cleanup();
