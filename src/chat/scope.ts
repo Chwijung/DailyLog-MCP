@@ -9,7 +9,7 @@
 
 import { promises as fs } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join, relative, resolve, isAbsolute } from "node:path";
+import { dirname, join, relative, resolve, isAbsolute, sep } from "node:path";
 
 export interface ChatScope {
   excluded: string[];
@@ -50,7 +50,9 @@ export function samePath(a: string, b: string): boolean {
 /** child가 parent 자신이거나 그 안에 있으면 true. */
 export function isInsidePath(child: string, parent: string): boolean {
   const rel = relative(key(parent), key(child));
-  return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
+  // `..cache` 처럼 점 두 개로 시작하는 하위 폴더는 안쪽이다. 바깥은 `..` 자체이거나 `../` 로 시작할 때뿐.
+  const outside = rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel);
+  return rel === "" || !outside;
 }
 
 /** cwd가 제외 목록의 폴더(또는 그 하위)면 그 제외 폴더를 돌려준다. */

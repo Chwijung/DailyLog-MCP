@@ -3,11 +3,10 @@ name: CI
 # PR 이 녹색이어도 합친 결과가 깨질 수 있다.
 # 그래서 dev 에 머지된 결과(push)와 dev→main PR 도 같은 검사를 돌린다.
 # main 은 머지되는 순간 새로 설치하는 수강생이 받으므로, dev→main PR 검사가 가장 중요하다.
+# PR 은 문서만 바꿔도 돌린다. 워크플로를 통째로 건너뛰면 필수 검사가 결과를 못 받아 머지가 막힌다.
 on:
   pull_request:
     branches: [dev, main]
-    paths-ignore:
-      - '**/*.md'
   push:
     branches: [dev]
     paths-ignore:

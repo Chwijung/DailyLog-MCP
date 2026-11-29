@@ -11,7 +11,17 @@
  */
 
 import { execSync } from "node:child_process";
-import { closeSync, existsSync, openSync, readFileSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import {
+  closeSync,
+  existsSync,
+  linkSync,
+  openSync,
+  readFileSync,
+  renameSync,
+  statSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { constants } from "node:os";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -66,6 +76,14 @@ function writeRecord(root: string, name: string, value: unknown): void {
   }
 }
 
+function removeRecord(root: string, name: string): void {
+  try {
+    unlinkSync(resolve(root, "build", name));
+  } catch {
+    // 없으면 그만이다.
+  }
+}
+
 /** build/ 를 만든 소스 버전과 시각. scripts/write-build-version.mjs 가 기록한다. */
 interface BuildRecord {
   version: string;
@@ -81,12 +99,15 @@ interface Release {
  * 설치된 빌드가 최신 릴리스인지 판단한다. package.json 은 소스만 받아도 바뀌므로 쓰지 않는다.
  * 릴리스 전에 같은 버전으로 만든 빌드에는 그 뒤 커밋이 빠졌을 수 있어 최신으로 보지 않는다.
  * 자동 업데이트를 마친 릴리스는 .release 에 남겨, PC 시계가 늦어도 반복하지 않는다.
+ * 자동 업데이트가 빌드까지 하고 전역 설치를 끝내지 못했으면(.install-pending) 빌드 기록만으로
+ * 최신으로 보지 않는다. 그래야 다음 실행이 설치를 다시 시도한다.
  */
 function isUpToDate(root: string, release: Release, build: BuildRecord | null): boolean {
   if (readRecord<string>(root, ".release") === release.version && build?.version === release.version) {
     return true;
   }
   if (build?.version !== release.version) return false;
+  if (readRecord<string>(root, ".install-pending") === release.version) return false;
   if (!release.publishedAt) return true;
   return Date.parse(build.builtAt) >= Date.parse(release.publishedAt);
 }
@@ -132,10 +153,43 @@ function acquireLock(root: string): (() => void) | null {
         continue; // 그 사이 풀렸으면 다시 시도한다.
       }
       if (age < LOCK_STALE_MS) return null;
-      release();
+      if (!removeStaleLock(path)) return null;
     }
   }
   return null;
+}
+
+/**
+ * 오래된 잠금을 지운다. 바로 unlink 하면, 같은 잠금을 오래됐다고 본 두 프로세스 중 늦은 쪽이
+ * 먼저 온 쪽이 새로 만든 잠금을 지울 수 있다. 그래서 고유한 이름으로 옮긴 뒤(rename 은 한 쪽만
+ * 성공한다) 옮긴 파일이 정말 오래된 것인지 확인한다. 방금 만든 잠금을 옮겼으면 되돌리고 false.
+ */
+function removeStaleLock(path: string): boolean {
+  const moved = `${path}.${process.pid}.${Date.now()}.stale`;
+  try {
+    renameSync(path, moved);
+  } catch {
+    return true; // 다른 프로세스가 먼저 치웠다. 잠금을 다시 시도한다.
+  }
+  let fresh = false;
+  try {
+    fresh = Date.now() - statSync(moved).mtimeMs < LOCK_STALE_MS;
+  } catch {
+    // 옮긴 파일을 볼 수 없으면 오래된 것으로 본다.
+  }
+  if (fresh) {
+    try {
+      linkSync(moved, path); // 그 사이 다른 잠금이 생겼으면 실패하고, 그 잠금을 존중한다.
+    } catch {
+      // 되돌리지 못해도 다른 프로세스의 잠금이 이미 있다.
+    }
+  }
+  try {
+    unlinkSync(moved);
+  } catch {
+    // 지우지 못한 찌꺼기는 다음 정리 때 무시된다.
+  }
+  return !fresh;
 }
 
 /** GitHub Releases API 에서 최신 릴리스를 가져온다. 실패하면 null. */
@@ -212,14 +266,15 @@ function runUpdate(root: string, release: Release): boolean {
   );
 
   try {
+    // 개발용 저장소로 건너뛴 경우와 소스 받기 실패(네트워크·로컬 main 갈라짐 등)도 시도로 남겨,
+    // MCP를 켤 때마다 API 조회·git 확인·같은 안내를 반복하지 않는다.
+    writeRecord(root, ".update-attempt", { version: latest, at: Date.now() });
+
     const blocked = autoUpdateBlockedReason(root);
     if (blocked) {
       process.stderr.write(`  개발용 저장소로 보여 건너뜁니다: ${blocked}\n\n`);
       return false;
     }
-
-    // 소스 받기 실패(네트워크·로컬 main 갈라짐 등)도 시도로 남겨, MCP를 켤 때마다 다시 하지 않는다.
-    writeRecord(root, ".update-attempt", { version: latest, at: Date.now() });
 
     process.stderr.write(`  main 소스 받기 ...\n`);
     syncSource(root);
@@ -247,10 +302,16 @@ function runUpdate(root: string, release: Release): boolean {
     process.stderr.write(`  npm run build ...\n`);
     execSync("npm run build", { cwd: root, stdio: "pipe", timeout: 120_000 });
 
+    // 빌드가 build/.version 을 새 버전으로 기록했으므로, 전역 설치가 실패하면 그 기록만 보고 최신으로
+    // 판정하지 않도록 설치를 끝낼 때까지 표시해 둔다(중간에 프로세스가 죽어도 남는다).
+    // 직접 npm run build 를 하면 scripts/write-build-version.mjs 가 이 표시를 지운다.
+    writeRecord(root, ".install-pending", latest);
+
     process.stderr.write(`  npm install -g . ...\n`);
     execSync("npm install -g .", { cwd: root, stdio: "pipe", timeout: 120_000 });
 
     writeRecord(root, ".release", latest);
+    removeRecord(root, ".install-pending");
     process.stderr.write(`[chwijung-mcp] v${latest} 업데이트 완료. 재시작 중...\n\n`);
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);

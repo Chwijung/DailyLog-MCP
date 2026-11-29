@@ -29,22 +29,26 @@ jobs:
       pull-requests: write # release-drafter가 PR 정보 접근
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout (main)
+      # test job 이 검사한 머지 커밋을 그대로 쓴다. main HEAD 를 읽으면 검사 중 다른 PR 이 머지됐을 때
+      # 검사하지 않은 커밋과 그 package.json 버전으로 릴리스가 나간다.
+      - name: Checkout (merge commit)
         uses: actions/checkout@v4
         with:
-          ref: main
+          ref: ${{ github.event.pull_request.merge_commit_sha }}
           fetch-depth: 0 # 전체 히스토리(태그 확인용)
 
       # 버전의 기준은 package.json이다. main은 보호 규칙 때문에 봇이 버전 커밋을 push할 수 없다.
-      # 이미 발행된 버전이면 여기서 멈추므로, 재실행해도 릴리즈가 더 생기지 않는다.
+      # 이미 발행된 버전이면 skip=true 로 성공하므로, 재실행해도 실패로 남거나 릴리즈가 더 생기지 않는다.
       - name: Check package.json version
         id: version
-        run: bash .github/scripts/check-release-version.sh
+        run: bash .github/scripts/check-release-version.sh --publish
 
       - name: Create and Publish Release
+        if: steps.version.outputs.skip != 'true'
         uses: release-drafter/release-drafter@v6
         with:
           config-name: release-drafter-config.yml
+          commitish: ${{ github.event.pull_request.merge_commit_sha }}
           version: ${{ steps.version.outputs.version }}
           tag: v${{ steps.version.outputs.version }}
           name: v${{ steps.version.outputs.version }}

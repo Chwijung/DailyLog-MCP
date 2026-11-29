@@ -15,7 +15,15 @@ const EXPECTED_TOOLS = ["login", "submit_daily_log", "whoami"];
 const TIMEOUT_MS = 30_000;
 
 const [command, ...args] = process.argv.length > 2 ? process.argv.slice(2) : ["node", "build/cli.js", "serve"];
-const { version } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
+// 서버는 빌드 기록(build/.version)의 버전을 알린다. 소스(package.json)만 바뀌고 빌드가 안 된
+// 상태를 서버 버전으로 가리지 않도록, 빌드 기록과 소스가 같은지도 따로 확인한다.
+const readVersion = (path) => JSON.parse(readFileSync(new URL(path, import.meta.url), "utf8")).version;
+const version = readVersion("../build/.version");
+const sourceVersion = readVersion("../package.json");
+if (version !== sourceVersion) {
+  console.error(`✗ MCP 스모크 실패: 빌드(${version})가 package.json(${sourceVersion})과 다릅니다. npm run build 를 하세요.`);
+  process.exit(1);
+}
 const home = mkdtempSync(join(tmpdir(), "chwijung-smoke-"));
 
 const child = spawn(command, args, {
@@ -97,7 +105,7 @@ const init = await request("initialize", {
 });
 if (init?.serverInfo?.name !== "chwijung") fail(`서버 이름이 다릅니다: ${JSON.stringify(init?.serverInfo)}`);
 if (init.serverInfo.version !== version) {
-  fail(`서버 버전(${init.serverInfo.version})이 package.json(${version})과 다릅니다`);
+  fail(`서버 버전(${init.serverInfo.version})이 빌드 기록(${version})과 다릅니다`);
 }
 child.stdin.write(JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }) + "\n");
 

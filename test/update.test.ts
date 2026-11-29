@@ -1,5 +1,5 @@
 import { execSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -243,12 +243,56 @@ describe("checkAndUpdate", () => {
     expect(commands()).toEqual(UPDATE);
   });
 
-  it("개발용 저장소면 소스를 받지 않음", async () => {
+  it("개발용 저장소면 소스를 받지 않고, 한동안 다시 확인하지 않음", async () => {
     setup("0.3.3", "0.3.3", "0.3.0");
     vi.mocked(autoUpdateBlockedReason).mockReturnValue("작업 브랜치");
     await checkAndUpdate(dir);
     expect(vi.mocked(syncSource)).not.toHaveBeenCalled();
     expect(commands()).toEqual([]);
+
+    // MCP를 켤 때마다 git 확인과 같은 안내를 반복하지 않는다.
+    vi.mocked(autoUpdateBlockedReason).mockClear();
+    await checkAndUpdate(dir);
+    expect(vi.mocked(autoUpdateBlockedReason)).not.toHaveBeenCalled();
+  });
+
+  it("빌드 뒤 전역 설치가 실패하면, 새 빌드 기록이 있어도 다음 시도에서 다시 설치", async () => {
+    setup("0.3.3", "0.3.3", "0.3.0", BEFORE);
+    const record = join(dir, "build", ".version");
+    vi.mocked(execSync).mockImplementation(((cmd: string) => {
+      // npm run build 는 scripts/write-build-version.mjs 처럼 새 버전·현재 시각을 기록한다.
+      if (cmd === "npm run build") {
+        writeFileSync(record, JSON.stringify({ version: "0.3.3", builtAt: new Date().toISOString() }));
+        rmSync(join(dir, "build", ".install-pending"), { force: true });
+      }
+      if (cmd === "npm install -g .") throw new Error("EPERM");
+      return Buffer.from("");
+    }) as never);
+    await checkAndUpdate(dir);
+    expect(commands()).toEqual(UPDATE);
+
+    // 재시도 간격이 지난 뒤에는 빌드 기록만 보고 최신으로 판정하지 않는다.
+    rmSync(join(dir, "build", ".update-attempt"));
+    vi.mocked(execSync).mockReset().mockReturnValue(Buffer.from(""));
+    await checkAndUpdate(dir);
+    expect(commands()).toEqual(UPDATE);
+
+    // 설치를 마치면 표시를 지우고 더 반복하지 않는다.
+    expect(existsSync(join(dir, "build", ".install-pending"))).toBe(false);
+    rmSync(join(dir, "build", ".update-attempt"));
+    vi.mocked(execSync).mockClear();
+    await checkAndUpdate(dir);
+    expect(commands()).toEqual([]);
+  });
+
+  it("오래된 잠금을 치울 때 옮긴 임시 파일을 남기지 않음", async () => {
+    setup("0.3.3", "0.3.3", "0.3.0");
+    const lock = join(dir, "build", ".update-lock");
+    writeFileSync(lock, "");
+    const old = new Date(Date.now() - 16 * 60 * 1000);
+    utimesSync(lock, old, old);
+    await checkAndUpdate(dir);
+    expect(readdirSync(join(dir, "build")).filter((f) => f.includes(".update-lock"))).toEqual([]);
   });
 
   it("소스를 받지 못하면 설치·빌드하지 않음", async () => {

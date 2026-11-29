@@ -138,9 +138,9 @@ async function readSettings(path: string): Promise<{ data: Settings; raw: string
   return { data, raw };
 }
 
-async function writeSettings(path: string, data: Settings, raw: string | null): Promise<void> {
+async function writeSettings(path: string, data: Settings, raw: string | null, backup = true): Promise<void> {
   await fs.mkdir(dirname(path), { recursive: true });
-  if (raw !== null) await fs.writeFile(`${path}.bak`, raw, "utf-8");
+  if (backup && raw !== null) await fs.writeFile(`${path}.bak`, raw, "utf-8");
   await fs.writeFile(path, `${JSON.stringify(data, null, 2)}\n`, "utf-8");
 }
 
@@ -187,8 +187,13 @@ export async function installClaudeHooks(path: string, command: string): Promise
   return "installed";
 }
 
-/** 우리 항목을 지웠으면 true. */
-export async function uninstallClaudeHooks(path: string): Promise<boolean> {
+/**
+ * 우리 항목을 지웠으면 true.
+ * 팀이 커밋하는 `.claude/settings.json`(project)은 `.bak` 을 남기지 않는다. 백업에는 지우려던 hook
+ * 명령과 개인 경로가 그대로 들어 있고, git 무시 목록에도 없어 `git add .` 로 커밋될 수 있다.
+ * 그 파일은 우리 항목만 빼고 다시 쓰며, 이전 내용은 git 기록에 있다.
+ */
+export async function uninstallClaudeHooks(path: string, opts: { backup?: boolean } = {}): Promise<boolean> {
   let read: { data: Settings; raw: string | null };
   try {
     read = await readSettings(path);
@@ -202,17 +207,21 @@ export async function uninstallClaudeHooks(path: string): Promise<boolean> {
   const hooks = withoutOurs(data.hooks);
   const next: Settings = { ...data, hooks };
   if (Object.keys(hooks).length === 0) delete next.hooks;
-  await writeSettings(path, next, raw);
+  await writeSettings(path, next, raw, opts.backup ?? true);
   return true;
+}
+
+/** 예전 위치(팀이 커밋하는 `.claude/settings.json`)에서 우리 hook을 지운다. 백업을 남기지 않는다. */
+export async function uninstallLegacyHooks(folder: string): Promise<boolean> {
+  return uninstallClaudeHooks(claudeSettingsPath("project", folder), { backup: false });
 }
 
 /** 폴더 하나의 개인 설정·예전 위치에서 우리 hook을 지운다. 지운 파일 경로 목록. */
 export async function uninstallFolderHooks(folder: string): Promise<string[]> {
   const removed: string[] = [];
-  for (const scope of ["local", "project"] as const) {
-    const path = claudeSettingsPath(scope, folder);
-    if (await uninstallClaudeHooks(path)) removed.push(path);
-  }
+  const local = claudeSettingsPath("local", folder);
+  if (await uninstallClaudeHooks(local)) removed.push(local);
+  if (await uninstallLegacyHooks(folder)) removed.push(claudeSettingsPath("project", folder));
   return removed;
 }
 
