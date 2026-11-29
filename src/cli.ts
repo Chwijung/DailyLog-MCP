@@ -36,6 +36,7 @@ import {
   listInstalledHooks,
   uninstallClaudeHooks,
   uninstallFolderHooks,
+  uninstallLegacyHooks,
 } from "./hooks-install.js";
 import {
   addExcluded,
@@ -220,7 +221,7 @@ export async function hooksCommand(
       io.log(state === "already" ? `이미 켜져 있습니다: ${path}` : `켰습니다: ${path}`);
       if (!global) {
         await addProject(cwd, scopePath);
-        if (await uninstallClaudeHooks(legacy)) {
+        if (await uninstallLegacyHooks(cwd)) {
           io.log(`예전 위치의 hook을 지웠습니다: ${legacy} (이 파일을 커밋했다면 바뀐 내용도 커밋하세요)`);
         }
         const ignore = await ensureGitIgnored(path);
@@ -253,17 +254,39 @@ export async function hooksCommand(
     const scope = await loadScope(scopePath);
     const folders = all ? [cwd, ...scope.projects] : onlyGlobal ? [] : [cwd];
     const removed: string[] = [];
-    try {
-      for (const folder of folders) removed.push(...(await uninstallFolderHooks(folder)));
-      if (all || !onlyProject) {
-        if (await uninstallClaudeHooks(globalPath)) removed.push(globalPath);
+    // 한 곳에서 쓰기가 실패해도(잠긴 파일·읽기 전용 등) 나머지는 끈다. 실패한 폴더는 목록에 남겨
+    // 다음 --all 이 다시 시도하게 한다.
+    const failures: string[] = [];
+    const done: string[] = [];
+    const message = (err: unknown): string => (err instanceof Error ? err.message : String(err));
+    for (const folder of folders) {
+      try {
+        removed.push(...(await uninstallFolderHooks(folder)));
+        done.push(folder);
+      } catch (err) {
+        failures.push(`${folder}: ${message(err)}`);
       }
-      if (folders.length > 0) await removeProjects(folders, scopePath);
-    } catch (err) {
-      io.log(`끄기 실패: ${err instanceof Error ? err.message : String(err)}`);
+    }
+    if (all || !onlyProject) {
+      try {
+        if (await uninstallClaudeHooks(globalPath)) removed.push(globalPath);
+      } catch (err) {
+        failures.push(`${globalPath}: ${message(err)}`);
+      }
+    }
+    if (done.length > 0) {
+      try {
+        await removeProjects(done, scopePath);
+      } catch (err) {
+        failures.push(`${scopePath}: ${message(err)}`);
+      }
+    }
+    if (removed.length) io.log(`껐습니다:\n  ${removed.join("\n  ")}`);
+    if (failures.length) {
+      io.log(`끄기 실패:\n  ${failures.join("\n  ")}`);
       return 1;
     }
-    io.log(removed.length ? `껐습니다:\n  ${removed.join("\n  ")}` : "켜져 있는 곳이 없습니다.");
+    if (!removed.length) io.log("켜져 있는 곳이 없습니다.");
     if (!all) {
       const others = scope.projects.filter((p) => !samePath(p, cwd));
       if (others.length > 0) {

@@ -71,7 +71,13 @@ function updateToReleaseBranch(root: string): void {
   // --single-branch 로 클론했어도 받을 수 있게 refspec 을 직접 준다.
   git(root, `fetch origin "+refs/heads/${RELEASE_BRANCH}:${remoteRef}"`, 30_000);
 
-  if (git(root, "rev-parse --abbrev-ref HEAD") !== RELEASE_BRANCH) {
+  const current = git(root, "rev-parse --abbrev-ref HEAD");
+  if (current !== RELEASE_BRANCH) {
+    // 깨끗한 dev 는 옛 수강생 설치본과 개발용 클론을 구분할 수 없다. 옮긴다는 사실과 끄는 방법을 남긴다.
+    process.stderr.write(
+      `  ${current} → ${RELEASE_BRANCH} 로 옮깁니다(${current} 브랜치는 그대로 남습니다).\n` +
+        `  개발용 폴더라면: git checkout ${current} && git config chwijung.autoUpdate false\n`,
+    );
     if (tryGit(root, `rev-parse --verify --quiet refs/heads/${RELEASE_BRANCH}`)) {
       git(root, `checkout ${RELEASE_BRANCH}`);
     } else {

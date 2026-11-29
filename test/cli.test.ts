@@ -257,6 +257,34 @@ describe("hooksCommand", () => {
     const legacy = JSON.parse(readFileSync(settingsAt(dir), "utf-8"));
     expect(legacy.hooks.Stop.flatMap((g: any) => g.hooks.map((h: any) => h.command))).toEqual(["say done"]);
     expect(existsSync(localAt(dir))).toBe(true);
+    // 팀이 커밋하는 파일 옆에 hook 명령이 든 백업을 남기지 않는다 (git 무시 목록에도 없어 커밋될 수 있음).
+    expect(existsSync(`${settingsAt(dir)}.bak`)).toBe(false);
+  });
+
+  it("uninstall --all은 한 폴더에서 쓰기가 실패해도 나머지와 전역은 끄고 실패를 알린다", async () => {
+    await student();
+    const home = join(dir, "home");
+    const broken = join(dir, "broken");
+    const other = join(dir, "other");
+    mkdirSync(broken);
+    mkdirSync(other);
+    await hooksCommand({ log }, ["install", "-y"], { cwd: broken, home, command: CMD });
+    await hooksCommand({ log }, ["install", "-y"], { cwd: other, home, command: CMD });
+    await hooksCommand({ log }, ["install", "--global", "-y"], { cwd: dir, home, command: CMD });
+    // 백업 자리에 폴더가 있으면 그 폴더의 설정을 고쳐 쓰지 못한다(잠긴 파일 흉내).
+    rmSync(`${localAt(broken)}.bak`, { force: true });
+    mkdirSync(`${localAt(broken)}.bak`);
+
+    logs.length = 0;
+    const code = await hooksCommand({ log }, ["uninstall", "--all"], { cwd: dir, home });
+    expect(code).toBe(1);
+    expect(logs.join("\n")).toContain("끄기 실패");
+    expect(logs.join("\n")).toContain(broken);
+    expect(readFileSync(localAt(other), "utf-8")).not.toContain("hook --agent");
+    expect(readFileSync(settingsAt(home), "utf-8")).not.toContain("hook --agent");
+    // 실패한 폴더는 목록에 남겨 다음 --all 이 다시 시도한다.
+    const projects = JSON.parse(readFileSync(join(home, ".chwijung", "chat-scope.json"), "utf-8")).projects;
+    expect(projects).toEqual([broken]);
   });
 
   it("git 저장소 안이면 개인 설정 파일을 git 무시 목록에 넣는다", async () => {
