@@ -35,7 +35,7 @@ https://github.com/user-attachments/assets/7a7c0dd9-b40d-46a4-9757-aa12af491c2f
 
 | 필요한 것 | 확인 방법 |
 |-----------|-----------|
-| **Node.js 18 이상** | 터미널에서 `node -v` |
+| **Node.js 20 이상** | 터미널에서 `node -v` |
 | **취몽 학생(student) 계정** | 데일리 로그는 **학생 계정만** 작성할 수 있어요 |
 
 ---
@@ -271,7 +271,7 @@ chwijung-mcp hooks uninstall --all      # 켜 둔 모든 폴더 + 전역 끄기
 | "세션이 만료되었습니다" | refresh 토큰 체인이 끊김(폐기) → 터미널에서 다시 `login` |
 | "학생(student) 계정만 …" | 코치/멘토/운영자 계정으로는 등록 불가. 로그인 단계에서 비-학생은 세션 저장이 거부됨 |
 | "…필수입니다 / N자 이하" | 필수 필드 누락·길이 초과. AI가 내용을 채워 다시 호출하게 두면 됨 |
-| `npx chwijung-mcp` 가 안 됨 | 1단계의 `npm run build` + `npm install -g .` 를 했는지, `node -v` ≥18 확인 |
-| MCP 서버가 안 뜸 | 전역 설치(`npm install -g .`) 여부, `node -v` ≥18 확인. `/mcp` 로 연결 상태 점검 |
+| `npx chwijung-mcp` 가 안 됨 | 1단계의 `npm run build` + `npm install -g .` 를 했는지, `node -v` ≥20 확인 |
+| MCP 서버가 안 뜸 | 전역 설치(`npm install -g .`) 여부, `node -v` ≥20 확인. `/mcp` 로 연결 상태 점검 |
 | 🪟 Windows에서 `npx` 가 전역 명령을 못 찾음 | 등록 설정의 `"command": "npx"` 를 `"command": "chwijung-mcp"` 로 바꿔보세요 |
 | 완전히 지우고 싶음 | `npx chwijung-mcp uninstall` (확인) 또는 `... -y` (즉시). 자동/수동 정리 범위는 위 **🗑️ 전체 삭제** 참고 |
