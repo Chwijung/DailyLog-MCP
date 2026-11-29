@@ -10,6 +10,10 @@ on:
         description: 검사할 커밋. 비우면 이벤트의 기본 커밋을 쓴다.
         type: string
         default: ''
+      full:
+        description: true 면 OS·Node 조합 전체, false 면 Windows / Node 20 하나만 검사한다.
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -24,12 +28,10 @@ jobs:
         shell: bash
     strategy:
       fail-fast: false
+      # Windows / Node 20 은 수강생 대부분의 환경이고 지원하는 가장 낮은 Node 라 항상 돈다.
+      # 전체 검사(dev→main PR, 릴리스)는 최신 Node·macOS·Linux 까지 본다.
       matrix:
-        include:
-          - { os: windows-latest, node: '20' }
-          - { os: windows-latest, node: '24' }
-          - { os: macos-latest, node: '24' }
-          - { os: ubuntu-latest, node: '20' }
+        include: ${{ fromJSON(inputs.full && '[{"os":"windows-latest","node":"20"},{"os":"windows-latest","node":"24"},{"os":"macos-latest","node":"24"},{"os":"ubuntu-latest","node":"20"}]' || '[{"os":"windows-latest","node":"20"}]') }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
