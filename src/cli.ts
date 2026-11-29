@@ -217,10 +217,12 @@ export async function hooksCommand(
     }
     const path = global ? globalPath : local;
     try {
+      // 폴더 설치는 목록 등록을 먼저 한다. hook만 켜지고 등록이 실패하면 uninstall --all 이 그 hook을
+      // 찾지 못한다. 반대로 등록만 되고 설치가 실패하면 --all 이 지울 것 없이 넘어갈 뿐이다.
+      if (!global) await addProject(cwd, scopePath);
       const state = await installClaudeHooks(path, deps.command ?? hookCommandLine("claude"));
       io.log(state === "already" ? `이미 켜져 있습니다: ${path}` : `켰습니다: ${path}`);
       if (!global) {
-        await addProject(cwd, scopePath);
         if (await uninstallLegacyHooks(cwd)) {
           io.log(`예전 위치의 hook을 지웠습니다: ${legacy} (이 파일을 커밋했다면 바뀐 내용도 커밋하세요)`);
         }
