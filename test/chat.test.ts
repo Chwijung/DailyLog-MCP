@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { buildEvent, MAX_CONTENT, maskSecrets } from "../src/chat/event.js";
+import { buildEvent, MAX_CONTENT, MAX_REPLY_TAIL, maskSecrets, replyTail } from "../src/chat/event.js";
 import { flushChat } from "../src/chat/flush.js";
 import { enqueue, MAX_SPOOL, readPending, userChatDir } from "../src/chat/spool.js";
 import { ChwijungClient } from "../src/client.js";
@@ -101,6 +101,68 @@ describe("buildEvent", () => {
     const ev = buildEvent({ session_id: "s1", hook_event_name: "Stop" }, "claude", NOW, () => "id");
     expect(ev?.type).toBe("stop");
     expect(ev?.content).toBeUndefined();
+  });
+
+  it("Stop에 마지막 응답이 있으면 끝부분만 content로 (키는 가림)", () => {
+    const reply = `${"앞".repeat(1000)} 토큰은 ghp_abcdefghijklmnopqrstuvwxyz0123456789 이고 다음 중 고르세요: 1) A 2) B`;
+    const ev = buildEvent(
+      { session_id: "s1", hook_event_name: "Stop", last_assistant_message: reply },
+      "claude",
+      NOW,
+      () => "id",
+    );
+    expect(ev?.type).toBe("stop");
+    expect(ev?.content?.startsWith("…")).toBe(true);
+    expect(Array.from(ev!.content!.slice(1))).toHaveLength(MAX_REPLY_TAIL);
+    expect(ev?.content?.endsWith("1) A 2) B")).toBe(true);
+    expect(ev?.content).not.toContain("ghp_");
+    expect(ev?.content).toContain("[MASKED]");
+  });
+
+  it("짧은 응답은 그대로, 빈 응답은 content 없음", () => {
+    const short = buildEvent(
+      { session_id: "s", hook_event_name: "Stop", last_assistant_message: "  끝났어요. 푸시할까요?  " },
+      "claude",
+    );
+    expect(short?.content).toBe("끝났어요. 푸시할까요?");
+    const blank = buildEvent({ session_id: "s", hook_event_name: "Stop", last_assistant_message: "  " }, "claude");
+    expect(blank?.content).toBeUndefined();
+  });
+
+  it("데스크톱 앱 wrap_up 도구는 recap만 content로, 다른 도구 입력은 보내지 않음", () => {
+    const wrap = buildEvent(
+      {
+        session_id: "s",
+        hook_event_name: "PostToolUse",
+        tool_name: "mcp__ccd_turn__wrap_up",
+        tool_input: { recap: "리랭커를 붙여 MRR@5가 0.68→0.81로 올랐어요. 제출할까요?" },
+      },
+      "claude",
+    );
+    expect(wrap?.type).toBe("tool");
+    expect(wrap?.content).toBe("리랭커를 붙여 MRR@5가 0.68→0.81로 올랐어요. 제출할까요?");
+    const bash = buildEvent(
+      { session_id: "s", hook_event_name: "PostToolUse", tool_name: "Bash", tool_input: { command: "cat .env", recap: "x" } },
+      "claude",
+    );
+    expect(bash?.content).toBeUndefined();
+    expect(JSON.stringify(bash)).not.toContain(".env");
+    const noRecap = buildEvent(
+      { session_id: "s", hook_event_name: "PostToolUse", tool_name: "mcp__ccd_turn__wrap_up", tool_input: {} },
+      "claude",
+    );
+    expect(noRecap?.content).toBeUndefined();
+  });
+
+  it("replyTail은 이모지를 반쪽으로 자르지 않고 NUL을 뺀다", () => {
+    const out = replyTail(`a\u0000${"😀".repeat(10)}`, 5);
+    expect(out).toBe(`…${"😀".repeat(5)}`);
+    expect(out).not.toContain("\u0000");
+  });
+
+  it("키가 자르는 경계에 걸려도 일부가 남지 않는다 (가린 뒤 자름)", () => {
+    const out = replyTail(`sk-ant-api03-abcdefghijklmnopqrstuvwxyz${"나".repeat(10)}`, 20);
+    expect(out).not.toMatch(/[a-z]{6,}/);
   });
 
   it("모르는 이벤트·빈 프롬프트·session_id 없음은 null", () => {
