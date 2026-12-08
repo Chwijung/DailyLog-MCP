@@ -77,10 +77,11 @@ function projectName(cwd: unknown): string | undefined {
 
 /**
  * 응답 끝부분만 남긴다. 키를 먼저 가린 뒤 자른다(자르다 키 일부가 남지 않게).
- * 글자(code point) 단위로 잘라 이모지 반쪽(lone surrogate)이 생기지 않게 하고, DB가 거절하는 NUL은 뺀다.
+ * 글자(code point) 단위로 잘라 이모지 반쪽(lone surrogate)이 생기지 않게 한다.
+ * DB가 거절하는 NUL은 가리기 전에 뺀다(키 중간의 NUL이 패턴을 피한 뒤 빠지면 키가 그대로 남는다).
  */
 export function replyTail(text: string, max: number = MAX_REPLY_TAIL): string {
-  const chars = Array.from(maskSecrets(text).replace(/\u0000/g, "").trim());
+  const chars = Array.from(maskSecrets(text.replace(/\u0000/g, "")).trim());
   return chars.length > max ? `…${chars.slice(-max).join("")}` : chars.join("");
 }
 

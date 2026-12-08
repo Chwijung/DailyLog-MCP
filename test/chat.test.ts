@@ -165,6 +165,12 @@ describe("buildEvent", () => {
     expect(out).not.toMatch(/[a-z]{6,}/);
   });
 
+  it("NUL이 끼어 있는 키도 가린다 (NUL을 먼저 빼고 가림)", () => {
+    const out = replyTail("키: sk-\u0000abcdefghijklmnopqrstuvwx");
+    expect(out).not.toContain("abcdefghijklmnop");
+    expect(out).toContain("[MASKED]");
+  });
+
   it("모르는 이벤트·빈 프롬프트·session_id 없음은 null", () => {
     expect(buildEvent({ session_id: "s", hook_event_name: "Notification" }, "claude")).toBeNull();
     expect(

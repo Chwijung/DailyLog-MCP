@@ -29,8 +29,11 @@ export function runningVersion(): string {
 }
 
 export async function runStdioServer(): Promise<void> {
+  // 업데이트가 빌드까지 마치고 재실행에 실패하면 이 프로세스는 옛 코드로 계속 돈다.
+  // 그때 build/.version 은 이미 새 버전이므로, 실행 중인 코드의 버전은 업데이트 전에 읽어 둔다.
+  const version = runningVersion();
   await checkAndUpdate();
-  const server = new McpServer({ name: "chwijung", version: runningVersion() });
+  const server = new McpServer({ name: "chwijung", version });
   registerTools(server);
   await server.connect(new StdioServerTransport());
 }

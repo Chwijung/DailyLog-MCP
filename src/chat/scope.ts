@@ -88,7 +88,8 @@ async function lockScope(file: string): Promise<() => Promise<void>> {
         continue;
       }
     } catch {
-      continue; // 그 사이 풀렸거나 다른 프로세스가 치웠다.
+      // 그 사이 풀렸거나 다른 프로세스가 치웠다. stat·rename 이 계속 실패해도 끝없이 돌지 않게
+      // 아래에서 대기 제한을 검사하고 잠깐 쉰 뒤 다시 본다.
     }
     if (Date.now() >= deadline) {
       throw new Error(`다른 chwijung-mcp 명령이 설정을 고치는 중입니다. 잠시 뒤 다시 실행하세요 (${lock})`);
