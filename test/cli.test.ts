@@ -298,6 +298,7 @@ describe("hooksCommand", () => {
     expect(projects).toEqual([broken]);
   });
 
+  // git을 여러 번 띄운다. Windows에서는 git 한 번에 0.3초 이상 걸려 기본 5초를 넘길 수 있다.
   it("git 저장소 안이면 개인 설정 파일을 git 무시 목록에 넣는다", async () => {
     await student();
     const repo = join(dir, "repo");
@@ -323,7 +324,7 @@ describe("hooksCommand", () => {
         else process.env[k] = v;
       }
     }
-  });
+  }, 30_000);
 
   it("exclude한 폴더는 status에 보이고, include로 되돌린다", async () => {
     await student();
